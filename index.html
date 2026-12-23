@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visor de webs en ZIP</title>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#121a29;color:#e8eefb;font:16px system-ui,sans-serif}
+header{display:flex;gap:8px;padding:10px;flex-wrap:wrap;align-items:center}
+button,label{font:inherit;border:0;border-radius:8px;padding:10px 14px;background:#8ea6ff;color:#101828;font-weight:600}
+input{display:none}
+iframe{flex:1;border:0;width:100%;background:#fff}
+</style></head><body>
+<header><label>Importar ZIP<input type="file" id="file" accept=".zip"></label><button id="fs">Pantalla completa</button><span id="msg" role="status">Elige un ZIP.</span></header>
+<iframe id="view" title="Tu web" allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"></iframe>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const ROOT=new URL('site/',location.href).pathname;
+const ready=navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.controller||new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true})));
+function open(){$('view').src=ROOT+'index.html';$('msg').textContent='Listo.'}
+ready.then(async()=>{if(await (await caches.open('visor-zip')).match(ROOT+'index.html'))open()}).catch(e=>$('msg').textContent='Necesita HTTPS o localhost: '+e.message);
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    $('msg').textContent='Abriendo…';
+    await ready;
+    const zip=await JSZip.loadAsync(f);
+    const list=Object.values(zip.files).filter(x=>!x.dir&&!/(^|\/)(node_modules|__MACOSX)\//.test(x.name));
+    const index=list.map(x=>x.name).filter(n=>/(^|\/)index\.html$/.test(n)).sort((a,b)=>a.length-b.length)[0];
+    if(index===undefined)throw new Error('falta index.html');
+    const base=index.slice(0,-10);
+    await caches.delete('visor-zip');
+    const cache=await caches.open('visor-zip');
+    for(const x of list)if(x.name.startsWith(base))await cache.put(new URL(ROOT+x.name.slice(base.length).split('/').map(encodeURIComponent).join('/'),location.origin),new Response(await x.async('blob')));
+    open();
+  }catch(err){$('msg').textContent='No se pudo abrir: '+err.message}
+  e.target.value='';
+};
+// Sin botón de salir: se usa el gesto o la tecla del propio teléfono o computadora
+$('fs').onclick=()=>{const v=$('view');if(v.requestFullscreen)v.requestFullscreen();else location.href=v.src||ROOT+'index.html'};
+</script></body></html>
